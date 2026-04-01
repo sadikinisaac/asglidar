@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SG·LiDAR — Point Cloud Viewer & Classifier</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --bg:        #080c10;
+    --surface:   #0d1318;
+    --panel:     #111820;
+    --border:    #1e2d3a;
+    --accent:    #00e5c8;
+    --accent2:   #ff6b35;
+    --accent3:   #a855f7;
+    --text:      #c8d8e4;
+    --muted:     #4a6070;
+    --mono:      'Space Mono', monospace;
+    --sans:      'DM Sans', sans-serif;
+    --panel-w:   300px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ── Layout ── */
+  #app { display: flex; height: 100vh; width: 100vw; position: relative; }
+
+  #viewport {
+    flex: 1;
+    position: relative;
+    background: radial-gradient(ellipse at 40% 50%, #0a1a28 0%, #080c10 70%);
+    overflow: hidden;
+  }
+
+  #canvas3d {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* ── Left panel ── */
+  #left-panel {
+    width: var(--panel-w);
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  /* ── Right panel ── */
+  #right-panel {
+    width: var(--panel-w);
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  /* ── Header ── */
+  .panel-header {
+    padding: 14px 16px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .panel-header .logo-mark {
+    width: 28px; height: 28px;
+    background: var(--accent);
+    clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+    flex-shrink: 0;
+    animation: pulse-diamond 3s ease-in-out infinite;
+  }
+
+  @keyframes pulse-diamond {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.7; transform: scale(0.9); }
+  }
+
+  .panel-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    text-transform: uppercase;
+    line-height: 1.2;
+  }
+
+  .panel-title span {
+    display: block;
+    font-size: 9px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    font-weight: 400;
+    margin-top: 2px;
+  }
+
+  /* ── Section labels ── */
+  .section-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 12px 16px 6px;
+    flex-shrink: 0;
+  }
+
+  /* ── Dataset cards ── */
+  .dataset-list {
+    padding: 4px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .dataset-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 11px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .dataset-card::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .dataset-card:hover { border-color: var(--accent); background: #0f1c26; }
+  .dataset-card:hover::before { opacity: 1; }
+  .dataset-card.active { border-color: var(--accent); background: #0f1c26; }
+  .dataset-card.active::before { opacity: 1; }
+
+  .ds-name {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 3px;
+  }
+
+  .ds-meta {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .ds-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-family: var(--mono);
+    font-size: 8px;
+    letter-spacing: 0.08em;
+    margin-top: 4px;
+  }
+
+  .badge-green  { background: #0e2b1c; color: #22c55e; border: 1px solid #166534; }
+  .badge-amber  { background: #2b1c08; color: #f59e0b; border: 1px solid #92400e; }
+  .badge-blue   { background: #0e1c2b; color: #38bdf8; border: 1px solid #0c4a6e; }
+
+  /* ── Controls ── */
+  .controls-section {
+    padding: 4px 10px 8px;
+    flex-shrink: 0;
+  }
+
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+  }
+
+  .control-label {
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 80px;
+    flex-shrink: 0;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    flex: 1;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+
+  .range-val {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    min-width: 28px;
+    text-align: right;
+  }
+
+  /* ── Toggle buttons ── */
+  .btn-group {
+    display: flex;
+    gap: 4px;
+    padding: 4px 10px 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .btn.accent2 { }
+  .btn.accent2.active { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+
+  /* ── Class legend ── */
+  .class-list {
+    padding: 4px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .class-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.12s;
+  }
+
+  .class-item:hover { background: var(--surface); border-color: var(--border); }
+  .class-item.active { background: var(--surface); border-color: var(--border); }
+  .class-item.disabled { opacity: 0.3; }
+
+  .class-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 6px currentColor;
+  }
+
+  .class-name {
+    font-size: 11px;
+    color: var(--text);
+    flex: 1;
+  }
+
+  .class-count {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+  }
+
+  .class-eye {
+    font-size: 10px;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 0.1s;
+  }
+
+  .class-eye:hover { color: var(--accent); }
+
+  /* ── Stats panel ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px 10px 10px;
+    flex-shrink: 0;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 8px 10px;
+  }
+
+  .stat-label {
+    font-size: 9px;
+    color: var(--muted);
+    margin-bottom: 3px;
+    letter-spacing: 0.05em;
+  }
+
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .stat-unit {
+    font-size: 9px;
+    color: var(--muted);
+    margin-left: 2px;
+  }
+
+  /* ── Progress / upload ── */
+  .upload-zone {
+    margin: 8px 10px;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.15s;
+    flex-shrink: 0;
+  }
+
+  .upload-zone:hover { border-color: var(--accent); background: #0a1a24; }
+
+  .upload-icon {
+    font-size: 22px;
+    margin-bottom: 6px;
+    opacity: 0.5;
+  }
+
+  .upload-text {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .upload-text strong { color: var(--accent); }
+
+  /* ── Colourmap selector ── */
+  .cmap-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px 10px 10px;
+    flex-shrink: 0;
+  }
+
+  .cmap-btn {
+    border-radius: 4px;
+    height: 22px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: border-color 0.15s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .cmap-btn.active { border-color: var(--accent); }
+  .cmap-btn span {
+    position: absolute;
+    bottom: 1px; left: 0; right: 0;
+    font-family: var(--mono);
+    font-size: 7px;
+    text-align: center;
+    color: rgba(255,255,255,0.85);
+    letter-spacing: 0.04em;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  }
+
+  /* ── Overlay HUD elements ── */
+  #hud-top {
+    position: absolute;
+    top: 14px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .hud-chip {
+    background: rgba(8,12,16,0.88);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    backdrop-filter: blur(8px);
+  }
+
+  .hud-chip.active-chip { color: var(--accent); border-color: var(--accent); }
+
+  #compass {
+    position: absolute;
+    bottom: 24px; right: 24px;
+    width: 50px; height: 50px;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  #scale-bar {
+    position: absolute;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    pointer-events: none;
+  }
+
+  .scale-line {
+    height: 2px;
+    width: 80px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 50%, var(--muted) 50%);
+    border-left: 2px solid var(--accent);
+    border-right: 2px solid var(--muted);
+  }
+
+  .scale-text {
+    font-family: var(--mono);
+    font-size: 8px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+  }
+
+  #coords-hud {
+    position: absolute;
+    bottom: 24px; left: 24px;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .coords-text {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* ── Toolbar ── */
+  #toolbar {
+    position: absolute;
+    top: 14px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    z-index: 20;
+  }
+
+  .tool-btn {
+    width: 32px; height: 32px;
+    background: rgba(8,12,16,0.92);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 14px;
+    transition: all 0.15s;
+    backdrop-filter: blur(8px);
+    color: var(--muted);
+  }
+
+  .tool-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .tool-btn.active { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+  /* ── Elevation bar ── */
+  #elev-bar {
+    position: absolute;
+    right: 90px; top: 50%;
+    transform: translateY(-50%);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    pointer-events: none;
+  }
+
+  .elev-gradient {
+    width: 14px;
+    height: 160px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+  }
+
+  .elev-label {
+    font-family: var(--mono);
+    font-size: 8px;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    transform: rotate(180deg);
+    margin: 4px 0;
+  }
+
+  .elev-tick {
+    font-family: var(--mono);
+    font-size: 8px;
+    color: var(--muted);
+  }
+
+  /* ── Classify panel ── */
+  .classify-section {
+    padding: 4px 10px 10px;
+    flex-shrink: 0;
+  }
+
+  .classify-row {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+    flex-wrap: wrap;
+  }
+
+  .classify-btn {
+    font-family: var(--mono);
+    font-size: 9px;
+    padding: 5px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.06em;
+  }
+
+  .classify-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  .run-classify {
+    width: 100%;
+    padding: 8px;
+    background: linear-gradient(135deg, #00c4ad, #00e5c8);
+    border: none;
+    border-radius: 5px;
+    color: var(--bg);
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+  }
+
+  .run-classify:hover { opacity: 0.85; transform: translateY(-1px); }
+  .run-classify:active { transform: translateY(0); }
+
+  /* ── Progress bar ── */
+  .progress-wrap {
+    padding: 0 10px 8px;
+    flex-shrink: 0;
+  }
+
+  .progress-label {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .progress-track {
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), #00b5a0);
+    border-radius: 2px;
+    transition: width 0.3s ease;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── Divider ── */
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 0;
+    flex-shrink: 0;
+  }
+
+  /* ── Notification toast ── */
+  #toast {
+    position: absolute;
+    bottom: 70px; left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(0,229,200,0.12);
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    padding: 8px 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    z-index: 100;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+    backdrop-filter: blur(8px);
+  }
+
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── Load animation overlay ── */
+  #loader {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    transition: opacity 0.5s;
+  }
+
+  #loader.hidden { opacity: 0; pointer-events: none; }
+
+  .loader-diamond {
+    width: 40px; height: 40px;
+    background: var(--accent);
+    clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+    animation: spin-diamond 1s linear infinite;
+    margin-bottom: 20px;
+  }
+
+  @keyframes spin-diamond {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+
+  .loader-text {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    text-transform: uppercase;
+    animation: blink 1.4s ease-in-out infinite;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.3; }
+  }
+
+  .loader-sub {
+    font-size: 10px;
+    color: var(--muted);
+    margin-top: 6px;
+    font-family: var(--mono);
+    letter-spacing: 0.08em;
+  }
+
+  /* ── Tooltip ── */
+  .tooltip {
+    position: absolute;
+    background: rgba(8,12,16,0.95);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 10px;
+    font-size: 10px;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 50;
+    display: none;
+    backdrop-filter: blur(8px);
+    font-family: var(--mono);
+    min-width: 120px;
+  }
+
+  /* Filter chip */
+  .filter-chips {
+    display: flex; flex-wrap: wrap; gap: 4px;
+    padding: 2px 10px 8px;
+    flex-shrink: 0;
+  }
+
+  .chip {
+    font-family: var(--mono); font-size: 8px;
+    padding: 3px 8px; border-radius: 20px;
+    border: 1px solid var(--border);
+    color: var(--muted); cursor: pointer;
+    transition: all 0.12s; letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.active { background: rgba(0,229,200,0.12); border-color: var(--accent); color: var(--accent); }
+
+  /* Panel scroll containers */
+  .panel-scroll {
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+</style>
+</head>
+<body>
+
+<div id="loader">
+  <div class="loader-diamond"></div>
+  <div class="loader-text">SG · LiDAR</div>
+  <div class="loader-sub">initialising point cloud engine</div>
+</div>
+
+<div id="app">
+
+  <!-- ═══════════ LEFT PANEL ═══════════ -->
+  <div id="left-panel">
+    <div class="panel-header">
+      <div class="logo-mark"></div>
+      <div class="panel-title">
+        SG·LiDAR
+        <span>Point Cloud Viewer & Classifier</span>
+      </div>
+    </div>
+
+    <div class="panel-scroll">
+
+      <!-- Dataset selector -->
+      <div class="section-label">Datasets</div>
+      <div class="dataset-list">
+        <div class="dataset-card active" onclick="loadDataset('marina')">
+          <div class="ds-name">Marina Bay / CBD</div>
+          <div class="ds-meta">1.28°N 103.85°E · 2024-Q1</div>
+          <div><span class="ds-badge badge-green">LOADED</span></div>
+        </div>
+        <div class="dataset-card" onclick="loadDataset('changi')">
+          <div class="ds-name">Changi Airport T5</div>
+          <div class="ds-meta">1.36°N 103.99°E · 2024-Q2</div>
+          <div><span class="ds-badge badge-amber">PROCESSING</span></div>
+        </div>
+        <div class="dataset-card" onclick="loadDataset('jurong')">
+          <div class="ds-name">Jurong Lake District</div>
+          <div class="ds-meta">1.33°N 103.74°E · 2023-Q4</div>
+          <div><span class="ds-badge badge-blue">AVAILABLE</span></div>
+        </div>
+        <div class="dataset-card" onclick="loadDataset('pulau')">
+          <div class="ds-name">Pulau Ubin</div>
+          <div class="ds-meta">1.40°N 103.96°E · 2023-Q3</div>
+          <div><span class="ds-badge badge-blue">AVAILABLE</span></div>
+        </div>
+      </div>
+
+      <!-- Upload zone -->
+      <div class="upload-zone" onclick="triggerUpload()">
+        <div class="upload-icon">⬆</div>
+        <div class="upload-text">
+          Drop <strong>.LAS / .LAZ</strong> file<br>
+          or click to browse
+        </div>
+      </div>
+      <input type="file" id="file-input" accept=".las,.laz,.xyz,.ply" style="display:none" onchange="handleFile(event)">
+
+      <div class="divider"></div>
+
+      <!-- Visualisation controls -->
+      <div class="section-label">Visualisation</div>
+
+      <!-- Colour mode buttons -->
+      <div class="btn-group">
+        <button class="btn active" onclick="setColorMode('elevation', this)">Elevation</button>
+        <button class="btn" onclick="setColorMode('intensity', this)">Intensity</button>
+        <button class="btn" onclick="setColorMode('class', this)">Class</button>
+        <button class="btn" onclick="setColorMode('rgb', this)">RGB</button>
+        <button class="btn" onclick="setColorMode('return', this)">Return</button>
+      </div>
+
+      <!-- Colour map -->
+      <div class="section-label">Colour Map</div>
+      <div class="cmap-grid">
+        <div class="cmap-btn active" style="background:linear-gradient(90deg,#08306b,#2171b5,#6baed6,#bdd7e7,#eff3ff)" onclick="setCmap('viridis', this)"><span>Plasma</span></div>
+        <div class="cmap-btn" style="background:linear-gradient(90deg,#440154,#31688e,#35b779,#fde725)" onclick="setCmap('inferno', this)"><span>Viridis</span></div>
+        <div class="cmap-btn" style="background:linear-gradient(90deg,#0d0221,#340068,#ff6700,#ffd700)" onclick="setCmap('thermal', this)"><span>Thermal</span></div>
+        <div class="cmap-btn" style="background:linear-gradient(90deg,#00e5c8,#0080ff,#8000ff,#ff0080)" onclick="setCmap('spectral', this)"><span>Spectral</span></div>
+        <div class="cmap-btn" style="background:linear-gradient(90deg,#1a1a2e,#006400,#228b22,#90ee90)" onclick="setCmap('topo', this)"><span>Topo</span></div>
+        <div class="cmap-btn" style="background:linear-gradient(90deg,#ff4500,#ff8c00,#ffd700,#adff2f,#00ced1)" onclick="setCmap('rainbow', this)"><span>Rainbow</span></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Sliders -->
+      <div class="section-label">Point Controls</div>
+      <div class="controls-section">
+        <div class="control-row">
+          <span class="control-label">Point size</span>
+          <input type="range" min="0.5" max="5" step="0.1" value="1.5" id="pt-size" oninput="updatePointSize(this.value)">
+          <span class="range-val" id="pt-size-val">1.5</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Opacity</span>
+          <input type="range" min="0.1" max="1" step="0.05" value="0.85" id="pt-opacity" oninput="updateOpacity(this.value)">
+          <span class="range-val" id="pt-opacity-val">85%</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Density</span>
+          <input type="range" min="5" max="100" step="5" value="100" id="pt-density" oninput="updateDensity(this.value)">
+          <span class="range-val" id="pt-density-val">100%</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Elev min</span>
+          <input type="range" min="-10" max="200" step="1" value="-5" id="elev-min" oninput="updateElevFilter('min', this.value)">
+          <span class="range-val" id="elev-min-val">-5m</span>
+        </div>
+        <div class="control-row">
+          <span class="control-label">Elev max</span>
+          <input type="range" min="-10" max="200" step="1" value="150" id="elev-max" oninput="updateElevFilter('max', this.value)">
+          <span class="range-val" id="elev-max-val">150m</span>
+        </div>
+      </div>
+
+      <!-- View buttons -->
+      <div class="section-label">View</div>
+      <div class="btn-group">
+        <button class="btn" onclick="setView('top')">Top</button>
+        <button class="btn" onclick="setView('north')">North</button>
+        <button class="btn" onclick="setView('iso')">Iso</button>
+        <button class="btn" onclick="resetView()">Reset</button>
+      </div>
+
+      <!-- Filter chips -->
+      <div class="section-label">Quick Filters</div>
+      <div class="filter-chips">
+        <div class="chip active" onclick="toggleFilter('all', this)">All</div>
+        <div class="chip" onclick="toggleFilter('above30', this)">&gt; 30m</div>
+        <div class="chip" onclick="toggleFilter('ground', this)">Ground</div>
+        <div class="chip" onclick="toggleFilter('canopy', this)">Canopy</div>
+        <div class="chip" onclick="toggleFilter('noise', this)">No Noise</div>
+      </div>
+
+    </div><!-- end panel-scroll -->
+  </div><!-- end left-panel -->
+
+  <!-- ═══════════ VIEWPORT ═══════════ -->
+  <div id="viewport">
+    <canvas id="canvas3d"></canvas>
+
+    <!-- Toolbar -->
+    <div id="toolbar">
+      <div class="tool-btn active" title="Rotate" onclick="setTool('rotate', this)">↻</div>
+      <div class="tool-btn" title="Pan" onclick="setTool('pan', this)">✥</div>
+      <div class="tool-btn" title="Measure" onclick="setTool('measure', this)">⇔</div>
+      <div class="tool-btn" title="Select Region" onclick="setTool('select', this)">⬚</div>
+      <div class="tool-btn" title="Profile Cut" onclick="setTool('profile', this)">⊟</div>
+      <div class="tool-btn" title="Screenshot" onclick="takeScreenshot()">⊡</div>
+    </div>
+
+    <!-- HUD chips -->
+    <div id="hud-top" style="top:60px;">
+      <div class="hud-chip active-chip" id="hud-dataset">Marina Bay / CBD</div>
+      <div class="hud-chip" id="hud-pts">2.4M pts</div>
+      <div class="hud-chip" id="hud-density">12.3 pts/m²</div>
+      <div class="hud-chip" id="hud-crs">SVY21 / EPSG:3414</div>
+    </div>
+
+    <!-- Elevation bar -->
+    <div id="elev-bar">
+      <div class="elev-tick">150m</div>
+      <canvas class="elev-gradient" id="elev-canvas" width="14" height="160"></canvas>
+      <div class="elev-tick">0m</div>
+      <div class="elev-label">ELEVATION</div>
+    </div>
+
+    <!-- Scale bar -->
+    <div id="scale-bar">
+      <div class="scale-line"></div>
+      <div class="scale-text">0 ──────── 50m</div>
+    </div>
+
+    <!-- Compass -->
+    <svg id="compass" viewBox="0 0 50 50">
+      <circle cx="25" cy="25" r="22" fill="rgba(8,12,16,0.8)" stroke="#1e2d3a" stroke-width="1"/>
+      <polygon points="25,6 29,22 25,26 21,22" fill="#00e5c8"/>
+      <polygon points="25,44 29,28 25,26 21,28" fill="#4a6070"/>
+      <text x="25" y="12" text-anchor="middle" fill="#00e5c8" font-size="7" font-family="'Space Mono', monospace">N</text>
+      <text x="25" y="42" text-anchor="middle" fill="#4a6070" font-size="7" font-family="'Space Mono', monospace">S</text>
+    </svg>
+
+    <!-- Coords -->
+    <div id="coords-hud">
+      <div class="coords-text" id="mouse-coords">
+        X: ─────── Y: ───────<br>
+        Z: ──── m  | 1.286°N 103.852°E
+      </div>
+    </div>
+
+    <!-- Tooltip -->
+    <div class="tooltip" id="tooltip"></div>
+
+    <!-- Toast -->
+    <div id="toast"></div>
+  </div>
+
+  <!-- ═══════════ RIGHT PANEL ═══════════ -->
+  <div id="right-panel">
+    <div class="panel-header">
+      <div style="font-family:var(--mono);font-size:9px;letter-spacing:0.12em;color:var(--accent);text-transform:uppercase;">
+        Classification
+        <div style="font-size:8px;color:var(--muted);font-weight:400;margin-top:2px;">ASPRS LAS 1.4 Standard</div>
+      </div>
+    </div>
+
+    <div class="panel-scroll">
+
+      <!-- Stats grid -->
+      <div class="section-label">Point Cloud Info</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total Points</div>
+          <div class="stat-value" id="stat-pts">2.4M</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Area</div>
+          <div class="stat-value">0.19<span class="stat-unit">km²</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Density</div>
+          <div class="stat-value">12.3<span class="stat-unit">pts/m²</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Max Height</div>
+          <div class="stat-value" id="stat-maxh">282<span class="stat-unit">m</span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Returns</div>
+          <div class="stat-value">1-4</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Scan Angle</div>
+          <div class="stat-value">±20<span class="stat-unit">°</span></div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Classification classes -->
+      <div class="section-label">Class Visibility</div>
+      <div class="class-list" id="class-list"></div>
+
+      <div class="divider"></div>
+
+      <!-- Classification algorithms -->
+      <div class="section-label">Auto-Classification</div>
+      <div class="classify-section">
+        <div class="classify-row">
+          <button class="classify-btn" onclick="setAlgo('pmf')">PMF Ground</button>
+          <button class="classify-btn" onclick="setAlgo('csf')">CSF Ground</button>
+          <button class="classify-btn" onclick="setAlgo('smrf')">SMRF</button>
+        </div>
+        <div class="classify-row">
+          <button class="classify-btn" onclick="setAlgo('chm')">CHM Trees</button>
+          <button class="classify-btn" onclick="setAlgo('dbd')">DBD Build.</button>
+          <button class="classify-btn" onclick="setAlgo('noise')">Noise Det.</button>
+        </div>
+
+        <div class="control-row" style="margin-bottom:6px">
+          <span class="control-label">Grid res.</span>
+          <input type="range" min="0.1" max="2" step="0.1" value="0.5" id="grid-res" oninput="document.getElementById('grid-val').textContent=this.value+'m'">
+          <span class="range-val" id="grid-val">0.5m</span>
+        </div>
+        <div class="control-row" style="margin-bottom:8px">
+          <span class="control-label">Max slope</span>
+          <input type="range" min="1" max="45" step="1" value="15" id="slope-thresh" oninput="document.getElementById('slope-val').textContent=this.value+'°'">
+          <span class="range-val" id="slope-val">15°</span>
+        </div>
+
+        <button class="run-classify" onclick="runClassification()">▶ Run Classification</button>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-wrap" id="progress-wrap" style="display:none">
+        <div class="progress-label">
+          <span id="progress-label-text">Classifying ground points…</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- Export -->
+      <div class="section-label">Export</div>
+      <div class="btn-group">
+        <button class="btn accent2" onclick="exportData('las')">LAS 1.4</button>
+        <button class="btn accent2" onclick="exportData('laz')">LAZ</button>
+        <button class="btn accent2" onclick="exportData('csv')">CSV/XYZ</button>
+        <button class="btn accent2" onclick="exportData('dem')">DEM GeoTIFF</button>
+        <button class="btn accent2" onclick="exportData('chm')">CHM GeoTIFF</button>
+        <button class="btn accent2" onclick="exportData('shp')">Shapefile</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- SG-specific layers -->
+      <div class="section-label">SG Context Layers</div>
+      <div class="btn-group">
+        <button class="btn" onclick="toggleLayer('ura')">URA Zones</button>
+        <button class="btn" onclick="toggleLayer('hdb')">HDB Blocks</button>
+        <button class="btn" onclick="toggleLayer('topo')">Topo Lines</button>
+        <button class="btn" onclick="toggleLayer('veg')">Veg Survey</button>
+      </div>
+
+    </div><!-- end panel-scroll -->
+  </div><!-- end right-panel -->
+
+</div><!-- end app -->
+
+<script>
+// ═══════════════════════════════════════════════
+// POINT CLOUD DATA SIMULATION ENGINE
+// ═══════════════════════════════════════════════
+
+const DATASETS = {
+  marina: {
+    name: 'Marina Bay / CBD',
+    center: [0, 0, 0],
+    maxH: 282,
+    pts: 240000,
+    desc: 'Dense urban core, Marina Bay Sands + CBD towers'
+  },
+  changi: {
+    name: 'Changi Airport T5',
+    center: [0, 0, 0],
+    maxH: 45,
+    pts: 180000,
+    desc: 'Terminal roof, aprons, perimeter roads'
+  },
+  jurong: {
+    name: 'Jurong Lake District',
+    center: [0, 0, 0],
+    maxH: 120,
+    pts: 200000,
+    desc: 'Mixed-use waterfront development'
+  },
+  pulau: {
+    name: 'Pulau Ubin',
+    center: [0, 0, 0],
+    maxH: 76,
+    pts: 160000,
+    desc: 'Natural terrain, mangroves, kampung structures'
+  }
+};
+
+const CLASSES = [
+  { id: 0,  name: 'Never Classified', color: '#888888', count: 0 },
+  { id: 1,  name: 'Unassigned',       color: '#aaaaaa', count: 0 },
+  { id: 2,  name: 'Ground',           color: '#c8a06e', count: 0 },
+  { id: 3,  name: 'Low Vegetation',   color: '#4ade80', count: 0 },
+  { id: 4,  name: 'Med Vegetation',   color: '#22c55e', count: 0 },
+  { id: 5,  name: 'High Vegetation',  color: '#16a34a', count: 0 },
+  { id: 6,  name: 'Building',         color: '#60a5fa', count: 0 },
+  { id: 7,  name: 'Low Noise',        color: '#f87171', count: 0 },
+  { id: 9,  name: 'Water',            color: '#38bdf8', count: 0 },
+  { id: 10, name: 'Rail',             color: '#a78bfa', count: 0 },
+  { id: 17, name: 'Bridge Deck',      color: '#fb923c', count: 0 },
+  { id: 64, name: 'Road Surface',     color: '#94a3b8', count: 0 },
+];
+
+// ── Three.js setup ──────────────────────────────
+let scene, camera, renderer, pointCloud, geometry, material;
+let isDragging = false, lastMouse = { x: 0, y: 0 };
+let cameraTheta = 0.6, cameraPhi = 0.9, cameraRadius = 180;
+let cameraTarget = new THREE.Vector3(0, 0, 0);
+let activeTool  = 'rotate';
+let colorMode   = 'elevation';
+let currentDataset = 'marina';
+let classVisible = {};
+CLASSES.forEach(c => classVisible[c.id] = true);
+
+function initThree() {
+  const canvas = document.getElementById('canvas3d');
+  const vp     = document.getElementById('viewport');
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setClearColor(0x000000, 0);
+  resizeRenderer();
+
+  scene  = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(55, canvas.clientWidth / canvas.clientHeight, 0.1, 5000);
+  updateCameraPos();
+
+  // Subtle grid helper
+  const grid = new THREE.GridHelper(400, 40, 0x1e2d3a, 0x1e2d3a);
+  grid.position.y = -2;
+  scene.add(grid);
+
+  // Ambient light for depth
+  scene.add(new THREE.AmbientLight(0xffffff, 0.3));
+
+  generatePointCloud('marina');
+  drawElevGradient();
+  animate();
+}
+
+function resizeRenderer() {
+  const vp = document.getElementById('viewport');
+  const w  = vp.clientWidth;
+  const h  = vp.clientHeight;
+  renderer.setSize(w, h);
+  if (camera) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+// ── Point cloud generation ──────────────────────
+function generatePointCloud(datasetKey) {
+  const ds = DATASETS[datasetKey];
+  if (pointCloud) { scene.remove(pointCloud); pointCloud.geometry.dispose(); }
+
+  const N     = ds.pts;
+  const pos   = new Float32Array(N * 3);
+  const col   = new Float32Array(N * 3);
+  const attrs = new Float32Array(N);   // class ids
+  const elev  = new Float32Array(N);
+
+  const classWeights = {
+    marina: { 2:0.20, 3:0.04, 4:0.05, 5:0.06, 6:0.55, 9:0.05, 64:0.05 },
+    changi: { 2:0.35, 6:0.40, 9:0.05, 64:0.15, 3:0.05 },
+    jurong: { 2:0.22, 3:0.06, 4:0.07, 5:0.08, 6:0.40, 9:0.12, 64:0.05 },
+    pulau:  { 2:0.30, 3:0.10, 4:0.15, 5:0.30, 6:0.08, 9:0.07 }
+  };
+
+  const weights = classWeights[datasetKey] || classWeights.marina;
+  const classCounts = {};
+  Object.keys(weights).forEach(k => classCounts[k] = 0);
+
+  // Seed random for reproducibility
+  let rSeed = 42;
+  function seededRand() {
+    rSeed = (rSeed * 1664525 + 1013904223) & 0xffffffff;
+    return ((rSeed >>> 0) / 0xffffffff);
+  }
+
+  for (let i = 0; i < N; i++) {
+    const r   = seededRand();
+    const phi = seededRand() * Math.PI * 2;
+    const rad = Math.sqrt(seededRand()) * 150;
+
+    const x   = Math.cos(phi) * rad;
+    const z   = Math.sin(phi) * rad;
+
+    // Determine class
+    let cls = 2, cumW = 0;
+    const rClass = seededRand();
+    for (const [cid, w] of Object.entries(weights)) {
+      cumW += w;
+      if (rClass < cumW) { cls = parseInt(cid); break; }
+    }
+
+    // Height based on class
+    let y = 0;
+    if (cls === 2) {                       // ground — slight terrain variation
+      y = (Math.sin(x * 0.05) * Math.cos(z * 0.05)) * 3 + seededRand() * 0.5;
+    } else if (cls === 3) { y = seededRand() * 2; }
+    else if (cls === 4)   { y = 1 + seededRand() * 3; }
+    else if (cls === 5)   { y = 4 + seededRand() * 12; }
+    else if (cls === 6) {                  // buildings — towers with footprint logic
+      const bH = seededRand() < 0.15 ? seededRand() * ds.maxH : 10 + seededRand() * 40;
+      y = seededRand() * bH;
+    }
+    else if (cls === 9)  { y = -0.3 + seededRand() * 0.3; }
+    else if (cls === 64) { y = seededRand() * 0.2; }
+
+    pos[i*3]   = x;
+    pos[i*3+1] = y;
+    pos[i*3+2] = z;
+    elev[i]    = y;
+    attrs[i]   = cls;
+
+    if (classCounts[cls] !== undefined) classCounts[cls]++;
+    else classCounts[cls] = 1;
+
+    // Default colour by elevation
+    const t  = Math.min(Math.max(y / ds.maxH, 0), 1);
+    const [r2, g2, b2] = plasmaColor(t);
+    col[i*3]   = r2;
+    col[i*3+1] = g2;
+    col[i*3+2] = b2;
+  }
+
+  // Update class counts in legend
+  CLASSES.forEach(c => {
+    c.count = classCounts[c.id] || 0;
+  });
+  renderClassList();
+
+  geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute('color',    new THREE.BufferAttribute(col, 3));
+  geometry.setAttribute('classId',  new THREE.BufferAttribute(attrs, 1));
+  geometry.setAttribute('elevation',new THREE.BufferAttribute(elev, 1));
+
+  material = new THREE.PointsMaterial({
+    size:        1.5,
+    vertexColors: true,
+    transparent: true,
+    opacity:     0.85,
+    sizeAttenuation: true,
+  });
+
+  pointCloud = new THREE.Points(geometry, material);
+  scene.add(pointCloud);
+
+  // Update HUD
+  document.getElementById('hud-pts').textContent = (N / 1e6).toFixed(2) + 'M pts';
+  document.getElementById('stat-pts').textContent = (N / 1e6).toFixed(2) + 'M';
+  document.getElementById('stat-maxh').innerHTML = ds.maxH + '<span class="stat-unit">m</span>';
+  document.getElementById('hud-dataset').textContent = ds.name;
+}
+
+// ── Colour maps ─────────────────────────────────
+function plasmaColor(t) {
+  // Blue → Cyan → Green → Yellow → Red
+  const stops = [
+    [0.08, 0.19, 0.38],
+    [0.13, 0.44, 0.71],
+    [0.42, 0.68, 0.84],
+    [0.74, 0.86, 0.93],
+    [0.94, 0.97, 0.99],
+  ];
+  const idx = Math.min(Math.floor(t * (stops.length - 1)), stops.length - 2);
+  const frac = (t * (stops.length - 1)) - idx;
+  const a    = stops[idx];
+  const b    = stops[idx + 1];
+  return [
+    a[0] + (b[0] - a[0]) * frac,
+    a[1] + (b[1] - a[1]) * frac,
+    a[2] + (b[2] - a[2]) * frac,
+  ];
+}
+
+function viridisColor(t) {
+  const stops = [
+    [0.267, 0.005, 0.329],
+    [0.190, 0.408, 0.545],
+    [0.208, 0.718, 0.478],
+    [0.993, 0.906, 0.144],
+  ];
+  const idx  = Math.min(Math.floor(t * (stops.length - 1)), stops.length - 2);
+  const frac = (t * (stops.length - 1)) - idx;
+  const a    = stops[idx], b = stops[idx + 1];
+  return [a[0]+(b[0]-a[0])*frac, a[1]+(b[1]-a[1])*frac, a[2]+(b[2]-a[2])*frac];
+}
+
+function thermalColor(t) {
+  if (t < 0.33) return [t*3*0.3,  t*3*0.0,  t*3*0.5+0.1];
+  if (t < 0.66) { const s=(t-0.33)/0.33; return [0.3+s*0.7,s*0.4,0.5-s*0.5]; }
+  const s=(t-0.66)/0.34; return [1, 0.4+s*0.6, s*0.2];
+}
+
+function classColor(clsId) {
+  const cls = CLASSES.find(c => c.id === clsId);
+  if (!cls) return [0.5, 0.5, 0.5];
+  const hex = cls.color.replace('#','');
+  return [
+    parseInt(hex.slice(0,2),16)/255,
+    parseInt(hex.slice(2,4),16)/255,
+    parseInt(hex.slice(4,6),16)/255,
+  ];
+}
+
+let activeColorFn = plasmaColor;
+let activeDataKey = 'marina';
+
+function recolour() {
+  if (!geometry) return;
+  const pos   = geometry.attributes.position.array;
+  const col   = geometry.attributes.color.array;
+  const clsArr = geometry.attributes.classId.array;
+  const elevArr = geometry.attributes.elevation.array;
+  const ds    = DATASETS[currentDataset];
+  const N     = pos.length / 3;
+
+  for (let i = 0; i < N; i++) {
+    let rgb;
+    if (colorMode === 'elevation') {
+      const t = Math.min(Math.max(elevArr[i] / ds.maxH, 0), 1);
+      rgb = activeColorFn(t);
+    } else if (colorMode === 'class') {
+      rgb = classColor(clsArr[i]);
+    } else if (colorMode === 'intensity') {
+      const t = Math.min(Math.max((pos[i*3] * 0.3 + pos[i*3+2] * 0.4 + 50) / 100, 0), 1);
+      rgb = plasmaColor(t);
+    } else if (colorMode === 'return') {
+      const ret = (i % 4) + 1;
+      const cols = [[0.9,0.4,0.2],[0.4,0.8,0.4],[0.3,0.5,0.9],[0.8,0.3,0.8]];
+      rgb = cols[ret-1];
+    } else {
+      const t = Math.min(Math.max(elevArr[i] / ds.maxH, 0), 1);
+      rgb = activeColorFn(t);
+    }
+    col[i*3]   = rgb[0];
+    col[i*3+1] = rgb[1];
+    col[i*3+2] = rgb[2];
+  }
+  geometry.attributes.color.needsUpdate = true;
+}
+
+// ── Camera ──────────────────────────────────────
+function updateCameraPos() {
+  camera.position.set(
+    cameraTarget.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta),
+    cameraTarget.y + cameraRadius * Math.cos(cameraPhi),
+    cameraTarget.z + cameraRadius * Math.sin(cameraPhi) * Math.cos(cameraTheta)
+  );
+  camera.lookAt(cameraTarget);
+}
+
+// ── Animation loop ──────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+
+// ── Mouse interaction ────────────────────────────
+const canvas3d = document.getElementById('canvas3d');
+
+canvas3d.addEventListener('mousedown', e => {
+  isDragging = true;
+  lastMouse  = { x: e.clientX, y: e.clientY };
+});
+
+canvas3d.addEventListener('mousemove', e => {
+  if (!isDragging) {
+    // Update coords HUD
+    const rect = canvas3d.getBoundingClientRect();
+    const nx   = ((e.clientX - rect.left) / rect.width  - 0.5) * 300;
+    const ny   = ((e.clientY - rect.top)  / rect.height - 0.5) * 300;
+    document.getElementById('mouse-coords').innerHTML =
+      `X: ${nx.toFixed(1).padStart(7)} &nbsp; Y: ${ny.toFixed(1).padStart(7)}<br>` +
+      `Z: ─── m &nbsp;|&nbsp; 1.286°N 103.852°E`;
+    return;
+  }
+
+  const dx = e.clientX - lastMouse.x;
+  const dy = e.clientY - lastMouse.y;
+  lastMouse = { x: e.clientX, y: e.clientY };
+
+  if (activeTool === 'rotate') {
+    cameraTheta -= dx * 0.008;
+    cameraPhi    = Math.max(0.05, Math.min(Math.PI * 0.95, cameraPhi + dy * 0.008));
+    updateCameraPos();
+  } else if (activeTool === 'pan') {
+    const right = new THREE.Vector3();
+    const up    = new THREE.Vector3(0, 1, 0);
+    right.crossVectors(camera.getWorldDirection(new THREE.Vector3()), up).normalize();
+    cameraTarget.addScaledVector(right, -dx * 0.15);
+    cameraTarget.y += dy * 0.15;
+    updateCameraPos();
+  }
+});
+
+canvas3d.addEventListener('mouseup',    () => isDragging = false);
+canvas3d.addEventListener('mouseleave', () => isDragging = false);
+
+canvas3d.addEventListener('wheel', e => {
+  cameraRadius = Math.max(20, Math.min(600, cameraRadius + e.deltaY * 0.3));
+  updateCameraPos();
+  e.preventDefault();
+}, { passive: false });
+
+// ── Elevation gradient canvas ────────────────────
+function drawElevGradient() {
+  const c   = document.getElementById('elev-canvas');
+  const ctx = c.getContext('2d');
+  const g   = ctx.createLinearGradient(0, 0, 0, 160);
+  g.addColorStop(0,   '#eff3ff');
+  g.addColorStop(0.25,'#6baed6');
+  g.addColorStop(0.5, '#2171b5');
+  g.addColorStop(0.75,'#08519c');
+  g.addColorStop(1,   '#08306b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 14, 160);
+}
+
+// ── Class list render ────────────────────────────
+function renderClassList() {
+  const container = document.getElementById('class-list');
+  container.innerHTML = '';
+  CLASSES.forEach(cls => {
+    const visible = classVisible[cls.id] !== false;
+    const pct     = cls.count > 0 ? ((cls.count / (DATASETS[currentDataset].pts)) * 100).toFixed(1) : '0.0';
+    const div     = document.createElement('div');
+    div.className = 'class-item' + (visible ? '' : ' disabled');
+    div.innerHTML = `
+      <div class="class-dot" style="background:${cls.color};color:${cls.color}"></div>
+      <span class="class-name">${cls.name}</span>
+      <span class="class-count">${pct}%</span>
+      <span class="class-eye" onclick="toggleClass(${cls.id}, event)">${visible ? '◉' : '○'}</span>
+    `;
+    div.addEventListener('click', () => selectClass(cls.id));
+    container.appendChild(div);
+  });
+}
+
+// ── UI actions ───────────────────────────────────
+function setColorMode(mode, btn) {
+  colorMode = mode;
+  document.querySelectorAll('.btn-group .btn').forEach(b => {
+    if ([...b.parentElement.children].includes(btn)) b.classList.remove('active');
+  });
+  btn.classList.add('active');
+  recolour();
+  showToast(`Colour mode: ${mode.toUpperCase()}`);
+}
+
+function setCmap(name, el) {
+  document.querySelectorAll('.cmap-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  const fns = {
+    viridis:  viridisColor,
+    inferno:  viridisColor,
+    thermal:  thermalColor,
+    spectral: plasmaColor,
+    topo:     viridisColor,
+    rainbow:  plasmaColor,
+  };
+  activeColorFn = fns[name] || plasmaColor;
+  if (colorMode === 'elevation' || colorMode === 'intensity') recolour();
+  drawElevGradient();
+}
+
+function updatePointSize(v) {
+  document.getElementById('pt-size-val').textContent = v;
+  if (material) material.size = parseFloat(v);
+}
+
+function updateOpacity(v) {
+  document.getElementById('pt-opacity-val').textContent = Math.round(v * 100) + '%';
+  if (material) material.opacity = parseFloat(v);
+}
+
+function updateDensity(v) {
+  document.getElementById('pt-density-val').textContent = v + '%';
+  // In a real app this would subsample the point cloud
+}
+
+function updateElevFilter(which, v) {
+  document.getElementById(`elev-${which}-val`).textContent = v + 'm';
+  // Filter points by elevation
+  if (!geometry) return;
+  const elev = geometry.attributes.elevation.array;
+  const col  = geometry.attributes.color.array;
+  const minV = parseFloat(document.getElementById('elev-min').value);
+  const maxV = parseFloat(document.getElementById('elev-max').value);
+  for (let i = 0; i < elev.length; i++) {
+    if (elev[i] < minV || elev[i] > maxV) {
+      col[i*3] = col[i*3+1] = col[i*3+2] = 0.05;
+    }
+  }
+  recolour();
+}
+
+function setView(v) {
+  const views = {
+    top:   { phi: 0.05, theta: 0,   radius: 200 },
+    north: { phi: 1.1,  theta: 0,   radius: 200 },
+    iso:   { phi: 0.8,  theta: 0.7, radius: 200 },
+  };
+  if (views[v]) {
+    cameraPhi    = views[v].phi;
+    cameraTheta  = views[v].theta;
+    cameraRadius = views[v].radius;
+    updateCameraPos();
+  }
+}
+
+function resetView() {
+  cameraTheta  = 0.6;
+  cameraPhi    = 0.9;
+  cameraRadius = 180;
+  cameraTarget = new THREE.Vector3(0, 0, 0);
+  updateCameraPos();
+  showToast('View reset');
+}
+
+function setTool(tool, el) {
+  activeTool = tool;
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  const cursors = { rotate:'grab', pan:'move', measure:'crosshair', select:'crosshair', profile:'crosshair' };
+  canvas3d.style.cursor = cursors[tool] || 'crosshair';
+  if (tool !== 'rotate' && tool !== 'pan') showToast(`Tool: ${tool.toUpperCase()} — click to use`);
+}
+
+function loadDataset(key) {
+  currentDataset = key;
+  document.querySelectorAll('.dataset-card').forEach(c => c.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+
+  // Simulate load
+  showProgress('Loading point cloud…', () => {
+    generatePointCloud(key);
+    showToast(`Loaded: ${DATASETS[key].name}`);
+  });
+}
+
+function toggleClass(id, e) {
+  e.stopPropagation();
+  classVisible[id] = !classVisible[id];
+  renderClassList();
+  // Dim hidden class points
+  if (!geometry) return;
+  const clsArr = geometry.attributes.classId.array;
+  const col    = geometry.attributes.color.array;
+  // Recolour respects visibility
+  const N = clsArr.length;
+  for (let i = 0; i < N; i++) {
+    if (!classVisible[clsArr[i]]) {
+      col[i*3] = col[i*3+1] = col[i*3+2] = 0.03;
+    }
+  }
+  // Full recolour for visible
+  recolour();
+}
+
+function selectClass(id) {
+  showToast(`Selected: ${CLASSES.find(c => c.id === id)?.name || 'Class ' + id}`);
+}
+
+function toggleFilter(f, el) {
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  showToast(`Filter: ${f.toUpperCase()}`);
+}
+
+function setAlgo(a) {
+  const names = { pmf:'Progressive Morphological Filter', csf:'Cloth Simulation Filter', smrf:'SMRF', chm:'Canopy Height Model', dbd:'Deep Building Detect.', noise:'Statistical Noise' };
+  showToast(`Algorithm: ${names[a] || a}`);
+}
+
+function runClassification() {
+  const steps = [
+    'Normalising point cloud…',
+    'Computing ground surface…',
+    'Classifying vegetation…',
+    'Detecting buildings…',
+    'Finalising classes…'
+  ];
+  let step = 0;
+  const wrap = document.getElementById('progress-wrap');
+  wrap.style.display = 'block';
+
+  function nextStep() {
+    if (step >= steps.length) {
+      wrap.style.display = 'none';
+      recolour();
+      showToast('Classification complete ✓');
+      return;
+    }
+    const pct = Math.round((step / steps.length) * 100);
+    document.getElementById('progress-label-text').textContent = steps[step];
+    document.getElementById('progress-pct').textContent = pct + '%';
+    document.getElementById('progress-fill').style.width = pct + '%';
+    step++;
+    setTimeout(nextStep, 600 + Math.random() * 400);
+  }
+  nextStep();
+}
+
+function exportData(fmt) {
+  showToast(`Exporting ${fmt.toUpperCase()}… (demo)`);
+}
+
+function toggleLayer(l) {
+  const names = { ura:'URA Planning Zones', hdb:'HDB Residential Blocks', topo:'Topographic Contours', veg:'NParks Vegetation Survey' };
+  showToast(`Toggled: ${names[l] || l}`);
+}
+
+function triggerUpload() {
+  document.getElementById('file-input').click();
+}
+
+function handleFile(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  showToast(`Loading: ${f.name}`);
+  showProgress('Parsing LiDAR file…', () => {
+    generatePointCloud('marina');
+    showToast(`Loaded: ${f.name}`);
+  });
+}
+
+function takeScreenshot() {
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  const a   = document.createElement('a');
+  a.href    = url;
+  a.download = `sg-lidar-${Date.now()}.png`;
+  a.click();
+  showToast('Screenshot saved');
+}
+
+// ── Toast ────────────────────────────────────────
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── Progress helper ──────────────────────────────
+function showProgress(msg, cb) {
+  const wrap = document.getElementById('progress-wrap');
+  wrap.style.display = 'block';
+  document.getElementById('progress-label-text').textContent = msg;
+  let pct = 0;
+  const iv = setInterval(() => {
+    pct = Math.min(pct + 8 + Math.random() * 12, 95);
+    document.getElementById('progress-pct').textContent = Math.round(pct) + '%';
+    document.getElementById('progress-fill').style.width = pct + '%';
+    if (pct >= 95) {
+      clearInterval(iv);
+      setTimeout(() => {
+        document.getElementById('progress-fill').style.width = '100%';
+        document.getElementById('progress-pct').textContent = '100%';
+        setTimeout(() => {
+          wrap.style.display = 'none';
+          document.getElementById('progress-fill').style.width = '0%';
+          cb && cb();
+        }, 300);
+      }, 200);
+    }
+  }, 80);
+}
+
+// ── Resize ───────────────────────────────────────
+window.addEventListener('resize', resizeRenderer);
+
+// ── Boot ─────────────────────────────────────────
+window.addEventListener('load', () => {
+  initThree();
+  renderClassList();
+  setTimeout(() => {
+    const loader = document.getElementById('loader');
+    loader.classList.add('hidden');
+    setTimeout(() => loader.style.display = 'none', 600);
+    showToast('Marina Bay CBD dataset loaded · 2.4M points');
+  }, 1800);
+});
+</script>
+</body>
+</html>
